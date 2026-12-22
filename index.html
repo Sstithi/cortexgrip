@@ -1058,7 +1058,35 @@ function downloadCompletedCsv(){
 }
 function renderAll(){migrate();renderProducts();renderTasks();renderDiagram();renderCalendar();renderMeetings();renderDiary();renderCompleted();updateThemeButton();renderDeadlineUpdates()}
 function downloadBlob(name,text,type="text/html;charset=utf-8"){const blob=new Blob([text],{type}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),500)}
-function exportCSV(){const rows=[["Task Name","Status","Product / Process","Responsible","Next Update Deadline","Finish Deadline","Completed","Subtask Count","Comment"],...data.tasks.map(t=>[t.name,t.status,t.product,t.owner,t.nextUpdateDeadline,t.deadline,t.done?"Yes":"No",(t.subtasks||[]).length,t.comment])];downloadBlob("cortexgrip-task-list.csv",rows.map(r=>r.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\\n'),"text/csv;charset=utf-8")}
+function exportLastNote(target){
+ const entries=[];
+ for(const h of target.commentHistory||[]){const note=String(h.to||"").trim();if(note)entries.push({note,at:Date.parse(h.changedAt)||0})}
+ for(const h of target.manualHistory||[]){const note=String(h.note||"").trim();if(note)entries.push({note,at:Date.parse(h.addedAt||h.occurredAt)||0})}
+ entries.sort((a,b)=>b.at-a.at);
+ return entries[0]?.note||String(target.comment||"").trim();
+}
+function buildSubtaskExport(tasks,catalog,roster){
+ const rows=[["Product Name","Status","Task Name","Sub task Name","Deadline","Responsible Project Manager","Last note added"]];
+ for(const task of tasks){
+  const service=catalog.find(s=>serviceMatches(s,task.product));
+  const assigned=service?roster.filter(m=>m.services.includes(service.id)):[];
+  const managers=assigned.filter(m=>m.team==="pm").map(m=>m.name);
+  const owners=assigned.filter(m=>m.team==="owner").map(m=>m.name);
+  const responsible=[...new Set(managers.length?managers:owners)].join("; ")||task.owner||"";
+  const product=service?.name||task.product||"";
+  const subtasks=task.subtasks||[];
+  if(subtasks.length){for(const sub of subtasks)rows.push([product,sub.status||"",task.name,sub.title,sub.deadline||"",responsible,exportLastNote(sub)])}
+  else rows.push([product,task.status||"",task.name,"",task.deadline||"",responsible,exportLastNote(task)]);
+ }
+ return rows;
+}
+function csvText(rows){
+ return "\uFEFF"+rows.map(r=>r.map(v=>'"'+String(v??"").replaceAll('"','""')+'"').join(",")).join("\r\n");
+}
+function exportCSV(){
+ const rows=buildSubtaskExport(data.tasks,serviceCatalog(),getMemberRoster());
+ downloadBlob("cortexgrip-subtask-report.csv",csvText(rows),"text/csv;charset=utf-8");
+}
 function staticDiagramHtml(){
   syncViews();
   const source=document.getElementById("productsBoard");
